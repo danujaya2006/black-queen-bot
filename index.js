@@ -17,8 +17,9 @@ import 'dotenv/config';
 
 const execFileAsync = promisify(execFile);
 
-const BOT_VERSION = '1.2.2';
+const BOT_VERSION = '1.2.3';
 const BOT_START_TIME = Date.now();
+const ENV_FILE_PATH = path.resolve('./.env');
 const AUTH_FOLDER = path.resolve('./auth_info');
 const TEMP_YT_FOLDER = path.resolve('./temp_yt');
 if (!fs.existsSync(TEMP_YT_FOLDER)) {
@@ -29,11 +30,15 @@ const MENU_IMAGE_PATH = path.resolve('./menu.jpg');
 const BOT_CONFIG_PATH = path.resolve('./bot_settings.json');
 const UPDATE_MANIFEST_PATH = path.resolve('./update_info.json');
 
-// Optional: Set UPDATE_URL in .env pointing to a JSON { "version": "1.2.1", "notes": "...", "codeUrl": "https://..." }
-const UPDATE_MANIFEST_URL = (process.env.UPDATE_URL || '').trim();
-
-const FFMPEG_PATH =
+const WINDOWS_FFMPEG_PATH =
   'C:\\Users\\THIS PC\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.1-full_build\\bin\\ffmpeg.exe';
+
+const FFMPEG_PATH = fs.existsSync(WINDOWS_FFMPEG_PATH)
+  ? WINDOWS_FFMPEG_PATH
+  : 'ffmpeg';
+
+const DEFAULT_UPDATE_URL =
+  'https://raw.githubusercontent.com/danujaya2006/black-queen-bot/main/update.json';
 
 const WATERMARK_TEXT = 'ᴾᵒʷᵉʳᵉᵈ ᴮʸ ᴮᴸᴬᶜᴷ Qᵁᴱᴱᴺ';
 const WATERMARK = `\n\n> ${WATERMARK_TEXT}`;
@@ -59,6 +64,51 @@ const QUOTES = [
   '“Simplicity is the soul of efficiency.” — Austin Freeman'
 ];
 
+function ensureEnvFile() {
+  if (fs.existsSync(ENV_FILE_PATH)) return;
+  const template =
+    `OWNER_NUMBER=\n` +
+    `GEMINI_API_KEY=\n` +
+    `UPDATE_URL=${DEFAULT_UPDATE_URL}\n`;
+  try {
+    fs.writeFileSync(ENV_FILE_PATH, template, 'utf8');
+  } catch {}
+}
+
+ensureEnvFile();
+
+function updateEnvKey(keyName, value) {
+  ensureEnvFile();
+  const safeVal = String(value ?? '').replace(/[\r\n]/g, '').trim();
+  let content = '';
+  try {
+    content = fs.readFileSync(ENV_FILE_PATH, 'utf8');
+  } catch {
+    content = '';
+  }
+
+  const lines = content.split(/\r?\n/);
+  let found = false;
+  const updatedLines = lines.map((line) => {
+    if (new RegExp(`^\\s*${keyName}\\s*=`).test(line)) {
+      found = true;
+      return `${keyName}=${safeVal}`;
+    }
+    return line;
+  });
+
+  if (!found) {
+    if (updatedLines.length > 0 && updatedLines[updatedLines.length - 1] === '') {
+      updatedLines.splice(updatedLines.length - 1, 0, `${keyName}=${safeVal}`);
+    } else {
+      updatedLines.push(`${keyName}=${safeVal}`);
+    }
+  }
+
+  fs.writeFileSync(ENV_FILE_PATH, updatedLines.join('\n'), 'utf8');
+  process.env[keyName] = safeVal;
+}
+
 function withWatermark(text = '') {
   const clean = String(text).trimEnd();
   if (clean.endsWith(WATERMARK_TEXT)) return clean;
@@ -69,8 +119,28 @@ function normalizeDigits(val = '') {
   return String(val).replace(/\D/g, '');
 }
 
-const OWNER_DIGITS = normalizeDigits(process.env.OWNER_NUMBER || '');
-const OWNER_JID = OWNER_DIGITS ? `${OWNER_DIGITS}@s.whatsapp.net` : '';
+let ownerDigits = normalizeDigits(process.env.OWNER_NUMBER || '');
+function getOwnerJid() {
+  return ownerDigits ? `${ownerDigits}@s.whatsapp.net` : '';
+}
+
+let geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+let ai = geminiKey ? new GoogleGenAI({ apiKey: geminiKey }) : null;
+
+function setRuntimeGeminiKey(newKey) {
+  const clean = String(newKey || '').trim();
+  updateEnvKey('GEMINI_API_KEY', clean);
+  geminiKey = clean;
+  ai = geminiKey ? new GoogleGenAI({ apiKey: geminiKey }) : null;
+}
+
+function setRuntimeOwnerNumber(rawNum) {
+  const digits = normalizeDigits(rawNum);
+  updateEnvKey('OWNER_NUMBER', digits);
+  ownerDigits = digits;
+}
+
+const UPDATE_MANIFEST_URL = (process.env.UPDATE_URL || DEFAULT_UPDATE_URL).trim();
 
 let activeSock = null;
 const recentOwnerAlerts = new Map();
@@ -92,8 +162,9 @@ async function sendOwnerAlert(rawMessage, options = {}) {
     }
   }
 
-  const targetJid = OWNER_JID || activeSock?.user?.id?.split(':')[0] + '@s.whatsapp.net';
-  if (!activeSock || !targetJid || targetJid === '@s.whatsapp.net') return;
+  const selfDigits = activeSock?.user?.id?.split(':')[0] || '';
+  const targetJid = getOwnerJid() || (selfDigits ? `${selfDigits}@s.whatsapp.net` : '');
+  if (!activeSock || !targetJid) return;
 
   try {
     await activeSock.sendMessage(targetJid, {
@@ -152,7 +223,7 @@ async function checkRemoteUpdate() {
     return {
       available: false,
       currentVersion: BOT_VERSION,
-      note: 'UPDATE_URL is not configured in .env.'
+      note: 'UPDATE_URL is not configured.'
     };
   }
 
@@ -198,9 +269,9 @@ function getSenderDigits(msg) {
 
 function isOwnerMessage(msg) {
   if (msg?.key?.fromMe) return true;
-  if (!OWNER_DIGITS) return false;
+  if (!ownerDigits) return false;
   const senderDigits = getSenderDigits(msg);
-  return Boolean(senderDigits && senderDigits === OWNER_DIGITS);
+  return Boolean(senderDigits && senderDigits === ownerDigits);
 }
 
 function formatUptime(ms) {
@@ -249,9 +320,6 @@ process.on('uncaughtException', (err) => {
 const messageStore = new Map();
 const pendingYtRequests = new Map();
 
-const geminiKey = process.env.GEMINI_API_KEY?.trim();
-const ai = geminiKey ? new GoogleGenAI({ apiKey: geminiKey }) : null;
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const randomDelay = (min = 1000, max = 2000) =>
   sleep(Math.floor(Math.random() * (max - min + 1)) + min);
@@ -260,6 +328,9 @@ const reactions = ['🔥', '👍', '❤️', '⚡', '😎', '🙌'];
 const pickReaction = () => reactions[Math.floor(Math.random() * reactions.length)];
 
 async function askGeminiWithFallback(contents) {
+  if (!ai) {
+    throw new Error('GEMINI_API_KEY is not configured');
+  }
   let lastError = null;
 
   for (const modelName of AI_MODELS) {
@@ -305,7 +376,7 @@ const FONT_5X7 = {
   A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
   B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
   C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
-  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  D: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
   E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
   F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
   G: ['01111', '10000', '10000', '10111', '10001', '10001', '01111'],
@@ -443,6 +514,8 @@ async function ensureMenuImage() {
     if (fs.existsSync(MENU_IMAGE_PATH)) {
       return fs.readFileSync(MENU_IMAGE_PATH);
     }
+  } catch {
+    return null;
   } finally {
     try {
       if (fs.existsSync(tmpBmp)) fs.unlinkSync(tmpBmp);
@@ -486,15 +559,19 @@ function buildUserMenuText() {
 
 function buildOwnerMenuText() {
   const modeLabel = botSettings.isPublic ? 'PUBLIC (All Users)' : 'PRIVATE (Owner Only)';
+  const apiStatus = geminiKey ? 'Configured' : 'Not Set';
   return (
     `🛡️ *BLACK QUEEN — OWNER PANEL*\n` +
     `───────────────\n` +
     `Version: *v${BOT_VERSION}* | Mode: *${modeLabel}*\n` +
+    `Gemini Key: *${apiStatus}*\n` +
     `Welcome Msg: *${botSettings.welcomeEnabled ? 'ON' : 'OFF'}*\n` +
     `Anti-Link: *${botSettings.antiLinkEnabled ? 'ON' : 'OFF'}*\n` +
     `Uptime: *${formatUptime(Date.now() - BOT_START_TIME)}*\n` +
-    `Owner Number: *${OWNER_DIGITS || 'Bot Self / Not Set in .env'}*\n\n` +
+    `Owner Number: *${ownerDigits || 'Bot Self / Not Set'}*\n\n` +
     `🔐 *OWNER CONTROLS (Owner Only)*\n` +
+    `• *.setowner <number>* — Owner number set කරන්න\n` +
+    `• *.setkey <api_key>* — Gemini API key set කරන්න\n` +
     `• *.public* / *.private* / *.mode*\n` +
     `• *.welcome on* / *.welcome off*\n` +
     `• *.antilink on* / *.antilink off*\n` +
@@ -754,6 +831,8 @@ async function generateQrImageBuffer(qrText) {
       return fs.readFileSync(outPath);
     }
     return null;
+  } catch {
+    return null;
   } finally {
     try {
       if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
@@ -762,6 +841,10 @@ async function generateQrImageBuffer(qrText) {
 }
 
 async function generateTtsMp3Buffer(textToSpeak) {
+  if (process.platform !== 'win32') {
+    throw new Error('Windows speech synthesizer is only supported on Windows hosts');
+  }
+
   const id = `tts_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
   const wavPath = path.join(TEMP_YT_FOLDER, `${id}.wav`);
   const mp3Path = path.join(TEMP_YT_FOLDER, `${id}.mp3`);
@@ -859,7 +942,8 @@ async function processYtToMp3(sock, from, msg, url, mode) {
   const rawPrefix = `${jobId}_raw`;
   const rawTemplate = path.join(TEMP_YT_FOLDER, `${rawPrefix}.%(ext)s`);
   const finalMp3Path = path.join(TEMP_YT_FOLDER, `${jobId}_audio.mp3`);
-  const ffmpegDir = path.dirname(FFMPEG_PATH);
+  const ffmpegArgsBase =
+    FFMPEG_PATH !== 'ffmpeg' ? ['--ffmpeg-location', path.dirname(FFMPEG_PATH)] : [];
 
   try {
     await sock.sendPresenceUpdate('composing', from);
@@ -876,8 +960,7 @@ async function processYtToMp3(sock, from, msg, url, mode) {
     await execFileAsync(
       'yt-dlp',
       [
-        '--ffmpeg-location',
-        ffmpegDir,
+        ...ffmpegArgsBase,
         '--js-runtimes',
         'node',
         '-f',
@@ -1057,7 +1140,7 @@ async function startBot() {
       qrcode.generate(qr, { small: true });
     }
 
-if (connection === 'open') {
+    if (connection === 'open') {
       console.log(`✅ BLACK QUEEN (v${BOT_VERSION}) WhatsApp Bot Connected Successfully!`);
       await sendOwnerAlert(
         `✅ *BLACK QUEEN Connected (v${BOT_VERSION})*\nBot is online and ready.\nMode: *${
@@ -1068,7 +1151,6 @@ if (connection === 'open') {
         { dedupeKey: 'conn:open', cooldownMs: 10000 }
       );
 
-      // 👇 මෙන්න මේ තැනට තමයි අලුත් update alert snippet එක දාන්න ඕනේ
       if (UPDATE_MANIFEST_URL) {
         try {
           const info = await checkRemoteUpdate();
@@ -1238,6 +1320,8 @@ if (connection === 'open') {
         lower === '.restart' ||
         lower === '.checkupdate' ||
         lower === '.update' ||
+        lower.startsWith('.setowner') ||
+        lower.startsWith('.setkey') ||
         lower.startsWith('.welcome') ||
         lower.startsWith('.antilink') ||
         lower.startsWith('.block') ||
@@ -1256,7 +1340,40 @@ if (connection === 'open') {
 
         await randomDelay(1000, 2000);
 
-        if (lower === '.public') {
+        if (lower.startsWith('.setowner')) {
+          const arg = text.replace(/^\.setowner\b/i, '').trim();
+          const digits = normalizeDigits(arg);
+          if (digits.length < 7) {
+            await sock.sendMessage(
+              from,
+              { text: withWatermark('⚠️ වලංගු phone number එකක් දෙන්න. උදා: `.setowner 94771234567`') },
+              { quoted: msg }
+            );
+            continue;
+          }
+          setRuntimeOwnerNumber(digits);
+          await sock.sendMessage(
+            from,
+            { text: withWatermark(`✅ Owner number updated to *${digits}* (.env saved).`) },
+            { quoted: msg }
+          );
+        } else if (lower.startsWith('.setkey')) {
+          const newKey = text.replace(/^\.setkey\b/i, '').trim();
+          if (newKey.length < 10) {
+            await sock.sendMessage(
+              from,
+              { text: withWatermark('⚠️ වලංගු Gemini API key එකක් දෙන්න. උදා: `.setkey AIzaSy...`') },
+              { quoted: msg }
+            );
+            continue;
+          }
+          setRuntimeGeminiKey(newKey);
+          await sock.sendMessage(
+            from,
+            { text: withWatermark('✅ Gemini API key updated & active (.env saved).') },
+            { quoted: msg }
+          );
+        } else if (lower === '.public') {
           botSettings.isPublic = true;
           saveBotSettings(botSettings);
           await sock.sendMessage(
@@ -1348,9 +1465,7 @@ if (connection === 'open') {
             const info = await checkRemoteUpdate();
             const statusText = info.available
               ? `🆕 *Update Available!*\nCurrent: *v${info.currentVersion}* ➡️ Latest: *v${info.latestVersion}*\nNotes: ${info.notes}\n\nApply කරන්න *.update* ගහන්න.`
-              : `✅ *Bot Up-to-Date!*\nCurrent Version: *v${info.currentVersion}*${
-                  UPDATE_MANIFEST_URL ? '' : '\n(Set `UPDATE_URL` in `.env` for remote auto-updates)'
-                }`;
+              : `✅ *Bot Up-to-Date!*\nCurrent Version: *v${info.currentVersion}*`;
             await sock.sendMessage(from, { text: withWatermark(statusText) }, { quoted: msg });
           } catch (err) {
             await sock.sendMessage(
@@ -1367,7 +1482,7 @@ if (connection === 'open') {
                 from,
                 {
                   text: withWatermark(
-                    `ℹ️ දැනට *v${info.currentVersion}* latest version එකේ තියෙන්නේ (හෝ \`UPDATE_URL\` set කරලා නැහැ).`
+                    `ℹ️ දැනට *v${info.currentVersion}* latest version එකේ තියෙන්නේ.`
                   )
                 },
                 { quoted: msg }
@@ -1832,7 +1947,7 @@ if (connection === 'open') {
             from,
             {
               text: withWatermark(
-                '⚠️ GEMINI_API_KEY set කරලා නැහැ. `.env` file එකේ key එක දාන්න.'
+                '⚠️ GEMINI_API_KEY set කරලා නැහැ. Owner විසින් `.setkey <api_key>` ගහලා key එක දෙන්න.'
               )
             },
             { quoted: msg }
