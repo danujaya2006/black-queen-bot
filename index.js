@@ -17,7 +17,7 @@ import 'dotenv/config';
 
 const execFileAsync = promisify(execFile);
 
-const BOT_VERSION = '1.2.1';
+const BOT_VERSION = '1.2.2';
 const BOT_START_TIME = Date.now();
 const AUTH_FOLDER = path.resolve('./auth_info');
 const TEMP_YT_FOLDER = path.resolve('./temp_yt');
@@ -1057,7 +1057,7 @@ async function startBot() {
       qrcode.generate(qr, { small: true });
     }
 
-    if (connection === 'open') {
+if (connection === 'open') {
       console.log(`✅ BLACK QUEEN (v${BOT_VERSION}) WhatsApp Bot Connected Successfully!`);
       await sendOwnerAlert(
         `✅ *BLACK QUEEN Connected (v${BOT_VERSION})*\nBot is online and ready.\nMode: *${
@@ -1068,7 +1068,7 @@ async function startBot() {
         { dedupeKey: 'conn:open', cooldownMs: 10000 }
       );
 
-      // Check for remote update if UPDATE_URL is set
+      // 👇 මෙන්න මේ තැනට තමයි අලුත් update alert snippet එක දාන්න ඕනේ
       if (UPDATE_MANIFEST_URL) {
         try {
           const info = await checkRemoteUpdate();
@@ -1076,10 +1076,14 @@ async function startBot() {
           if (info.available && lastNotified?.notifiedVersion !== info.latestVersion) {
             saveLocalUpdateInfo({ notifiedVersion: info.latestVersion, checkedAt: Date.now() });
             await sendOwnerAlert(
-              `🆕 *BLACK QUEEN Update Available!*\n` +
-                `Current: *v${info.currentVersion}* ➡️ Latest: *v${info.latestVersion}*\n\n` +
-                `📝 *What's New:*\n${info.notes}\n\n` +
-                `⚡ Update කරන්න *.update* ගහන්න.`,
+              `🆕 *BLACK QUEEN — NEW UPDATE AVAILABLE!*\n` +
+                `───────────────\n` +
+                `• *Current:* v${info.currentVersion}\n` +
+                `• *Latest:* *v${info.latestVersion}*\n\n` +
+                `📝 *Changelog:*\n${info.notes}\n\n` +
+                `👇 *Action Required:*\n` +
+                `• Update කරන්න: *\`.update\`*\n` +
+                `• Status බලන්න: *\`.checkupdate\`*`,
               { dedupeKey: `update:${info.latestVersion}`, cooldownMs: 60000 }
             );
           }
