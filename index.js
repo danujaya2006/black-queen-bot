@@ -17,7 +17,7 @@ import 'dotenv/config';
 
 const execFileAsync = promisify(execFile);
 
-const BOT_VERSION = '1.2.4';
+const BOT_VERSION = '1.2.5';
 const BOT_START_TIME = Date.now();
 const ENV_FILE_PATH = path.resolve('./.env');
 const AUTH_FOLDER = path.resolve('./auth_info');
@@ -40,7 +40,7 @@ const FFMPEG_PATH = fs.existsSync(WINDOWS_FFMPEG_PATH)
 const DEFAULT_UPDATE_URL =
   'https://raw.githubusercontent.com/danujaya2006/black-queen-bot/main/update.json';
 
-const WATERMARK_TEXT = 'ᴾᵒʷᵉʳᵉᵈ ᴮʸ ᴮᴸᴬᶜᴷ Qᵁᴱᴱᴺ | ᴰᴬᴺᵁ';
+const WATERMARK_TEXT = 'ᴘᴏᴡᴇʀᴅ ʙʏ ʙʟᴀᴄᴋ Qᴜᴇᴇɴ';
 const WATERMARK = `\n\n> ${WATERMARK_TEXT}`;
 
 const BOT_SYSTEM_INSTRUCTION = `
