@@ -17,7 +17,7 @@ import 'dotenv/config';
 
 const execFileAsync = promisify(execFile);
 
-const BOT_VERSION = '1.2.3';
+const BOT_VERSION = '1.2.4';
 const BOT_START_TIME = Date.now();
 const ENV_FILE_PATH = path.resolve('./.env');
 const AUTH_FOLDER = path.resolve('./auth_info');
@@ -40,7 +40,7 @@ const FFMPEG_PATH = fs.existsSync(WINDOWS_FFMPEG_PATH)
 const DEFAULT_UPDATE_URL =
   'https://raw.githubusercontent.com/danujaya2006/black-queen-bot/main/update.json';
 
-const WATERMARK_TEXT = 'ᴾᵒʷᵉʳᵉᵈ ᴮʸ ᴮᴸᴬᶜᴷ Qᵁᴱᴱᴺ';
+const WATERMARK_TEXT = 'ᴾᵒʷᵉʳᵉᵈ ᴮʸ ᴮᴸᴬᶜᴷ Qᵁᴱᴱᴺ | ᴰᴬᴺᵁ';
 const WATERMARK = `\n\n> ${WATERMARK_TEXT}`;
 
 const BOT_SYSTEM_INSTRUCTION = `
@@ -296,6 +296,14 @@ function formatBytes(bytes) {
   return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
 }
 
+function getGreetingByHour() {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return 'Good Morning 🌅';
+  if (hour >= 12 && hour < 17) return 'Good Afternoon ☀️';
+  if (hour >= 17 && hour < 21) return 'Good Evening 🌇';
+  return 'Good Night 🌌';
+}
+
 process.on('unhandledRejection', (err) => {
   const msg = err?.message || String(err);
   console.error('Unhandled Rejection:', msg);
@@ -319,6 +327,7 @@ process.on('uncaughtException', (err) => {
 
 const messageStore = new Map();
 const pendingYtRequests = new Map();
+const pendingMenuRequests = new Map();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const randomDelay = (min = 1000, max = 2000) =>
@@ -525,80 +534,137 @@ async function ensureMenuImage() {
   return null;
 }
 
-function buildUserMenuText() {
+function buildMainMenuCardText() {
   const modeLabel = botSettings.isPublic ? 'PUBLIC' : 'PRIVATE';
+  const greeting = getGreetingByHour();
+  const ownerDisplay = ownerDigits ? `+${ownerDigits}` : 'Bot Self';
+
   return (
-    `👑 *BLACK QUEEN — USER GUIDE*\n` +
-    `───────────────\n` +
-    `ආයුබෝවන්! මම *BLACK QUEEN* WhatsApp සහායකයා.\n` +
-    `Developer: *Danu* | v${BOT_VERSION} | Mode: *${modeLabel}*\n\n` +
-    `📌 *GENERAL & AI COMMANDS*\n` +
-    `• *.menu* — Commands list එක බලන්න.\n` +
-    `• *.alive* — Bot status & uptime බලන්න.\n` +
-    `• *.ping* — Response speed (ms) බලන්න.\n` +
-    `• *.ai <ප්‍රශ්නය>* — Gemini AI (Photo එක්කත් වැඩ කරයි).\n` +
-    `• *.quote* — Motivation / Sinhala & English quote එකක්.\n\n` +
-    `🛠️ *MEDIA & UTILITY COMMANDS*\n` +
-    `• *.yt <YouTube Link>* — MP3 Audio (*1*) හෝ Document (*2*).\n` +
-    `• *.s / .sticker* — Photo එකක් sticker එකකට හරවන්න.\n` +
-    `• *.toimg* — Sticker එකකට reply කරලා image එකක් ගන්න.\n` +
-    `• *.qr <text/link>* — QR code image එකක් හදන්න.\n` +
-    `• *.tts <text>* — Text එක spoken audio clip එකකට හරවන්න.\n` +
-    `• *.calc <expression>* — Math calculation (උදා: *.calc 12*8+5*).\n` +
-    `• *.weather <city>* — නගරයක කාලගුණය බලන්න.\n\n` +
-    `👥 *GROUP COMMANDS*\n` +
-    `• *.tagall <msg>* — Group හැමෝම mention කරන්න.\n` +
-    `• *.hidetag <msg>* — Hidden mention message එකක් යවන්න.\n` +
-    `• *.kick* / *.promote* / *.demote* — Member කෙනෙක්ට reply කරලා හෝ number දීලා.\n\n` +
-    `⚙️ *AUTO FEATURES*\n` +
-    `• *Auto-React*, *Anti-Delete*, *Auto-Status*, *Welcome* & *Anti-Link*.\n` +
-    `───────────────\n` +
-    `💡 *Tip:* Owner commands බලන්න Owner *.owner* ගහන්න.`
+    `╭─❖ *BLACK QUEEN — MAIN MENU* ❖─╮\n` +
+    `│\n` +
+    `│ ✦ *Greets*  : ${greeting}\n` +
+    `│ ✦ *Bot*     : BLACK QUEEN v${BOT_VERSION}\n` +
+    `│ ✦ *Status*  : Online • 24/7\n` +
+    `│ ✦ *Mode*    : ${modeLabel}\n` +
+    `│ ✦ *Owner*   : ${ownerDisplay}\n` +
+    `│ ✦ *Uptime*  : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+    `╰────────────────────────╯\n\n` +
+    `╭─❖ *REPLY WITH A NUMBER* ❖─╮\n` +
+    `│\n` +
+    `│ *1.* 🤖 AI & General Menu\n` +
+    `│ *2.* 📥 Download & Media Menu\n` +
+    `│ *3.* 🛠️ Convert & Utility Menu\n` +
+    `│ *4.* 👥 Group Controls Menu\n` +
+    `│ *5.* 🛡️ Owner Panel Menu\n` +
+    `╰────────────────────────╯\n\n` +
+    `⏳ _Reply with *1–5* within 2 minutes._`
   );
+}
+
+function buildSubMenuText(choice) {
+  if (choice === '1') {
+    return (
+      `╭─❖ *1. AI & GENERAL MENU* ❖─╮\n` +
+      `│\n` +
+      `│ • *.menu* — Main menu card\n` +
+      `│ • *.alive* — Bot status & runtime\n` +
+      `│ • *.ping* — Response speed (ms)\n` +
+      `│ • *.ai <text/photo>* — Gemini AI\n` +
+      `│ • *.quote* — Daily inspiration quote\n` +
+      `╰────────────────────────╯`
+    );
+  }
+
+  if (choice === '2') {
+    return (
+      `╭─❖ *2. DOWNLOAD & MEDIA* ❖─╮\n` +
+      `│\n` +
+      `│ • *.yt <link>* — YouTube MP3\n` +
+      `│   ↳ Reply *1* = Audio | *2* = Doc\n` +
+      `│ • *Auto-Status* — View & react\n` +
+      `│ • *Anti-Delete* — Restore deleted\n` +
+      `╰────────────────────────╯`
+    );
+  }
+
+  if (choice === '3') {
+    return (
+      `╭─❖ *3. CONVERT & UTILITY* ❖─╮\n` +
+      `│\n` +
+      `│ • *.s / .sticker* — Photo ➡️ Sticker\n` +
+      `│ • *.toimg* — Sticker ➡️ Image\n` +
+      `│ • *.qr <text>* — QR card image\n` +
+      `│ • *.tts <text>* — Text to speech MP3\n` +
+      `│ • *.calc <expr>* — Math calculator\n` +
+      `│ • *.weather <city>* — City weather\n` +
+      `╰────────────────────────╯`
+    );
+  }
+
+  if (choice === '4') {
+    return (
+      `╭─❖ *4. GROUP CONTROLS* ❖─╮\n` +
+      `│\n` +
+      `│ • *.tagall <msg>* — Mention all\n` +
+      `│ • *.hidetag <msg>* — Hidden tag\n` +
+      `│ • *.kick* — Remove member\n` +
+      `│ • *.promote* — Make admin\n` +
+      `│ • *.demote* — Remove admin\n` +
+      `╰────────────────────────╯`
+    );
+  }
+
+  return buildOwnerMenuText();
 }
 
 function buildOwnerMenuText() {
-  const modeLabel = botSettings.isPublic ? 'PUBLIC (All Users)' : 'PRIVATE (Owner Only)';
-  const apiStatus = geminiKey ? 'Configured' : 'Not Set';
+  const modeLabel = botSettings.isPublic ? 'PUBLIC' : 'PRIVATE';
+  const apiStatus = geminiKey ? 'Configured ✅' : 'Not Set ⚠️';
+  const ownerDisplay = ownerDigits ? `+${ownerDigits}` : 'Bot Self';
+
   return (
-    `🛡️ *BLACK QUEEN — OWNER PANEL*\n` +
-    `───────────────\n` +
-    `Version: *v${BOT_VERSION}* | Mode: *${modeLabel}*\n` +
-    `Gemini Key: *${apiStatus}*\n` +
-    `Welcome Msg: *${botSettings.welcomeEnabled ? 'ON' : 'OFF'}*\n` +
-    `Anti-Link: *${botSettings.antiLinkEnabled ? 'ON' : 'OFF'}*\n` +
-    `Uptime: *${formatUptime(Date.now() - BOT_START_TIME)}*\n` +
-    `Owner Number: *${ownerDigits || 'Bot Self / Not Set'}*\n\n` +
-    `🔐 *OWNER CONTROLS (Owner Only)*\n` +
-    `• *.setowner <number>* — Owner number set කරන්න\n` +
-    `• *.setkey <api_key>* — Gemini API key set කරන්න\n` +
-    `• *.public* / *.private* / *.mode*\n` +
-    `• *.welcome on* / *.welcome off*\n` +
-    `• *.antilink on* / *.antilink off*\n` +
-    `• *.stats* — System & bot statistics\n` +
-    `• *.block <num/reply>* / *.unblock <num/reply>*\n` +
-    `• *.checkupdate* / *.update* — Bot updates check & apply\n` +
-    `• *.restart* — Bot socket reconnect/restart කරන්න\n` +
-    `• *.owner* — මේ Owner Panel menu එක පෙන්වයි.\n` +
-    `───────────────\n` +
-    `🔒 *Note:* Owner commands වෙනත් users ලා ගැහුවත් ක්‍රියාත්මක නොවේ.`
+    `╭─❖ *BLACK QUEEN — OWNER PANEL* ❖─╮\n` +
+    `│\n` +
+    `│ ✦ *Version*  : v${BOT_VERSION}\n` +
+    `│ ✦ *Mode*     : ${modeLabel}\n` +
+    `│ ✦ *Gemini*   : ${apiStatus}\n` +
+    `│ ✦ *Owner*    : ${ownerDisplay}\n` +
+    `│ ✦ *Welcome*  : ${botSettings.welcomeEnabled ? 'ON' : 'OFF'}\n` +
+    `│ ✦ *AntiLink* : ${botSettings.antiLinkEnabled ? 'ON' : 'OFF'}\n` +
+    `│ ✦ *Uptime*   : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+    `╰──────────────────────────╯\n\n` +
+    `╭─❖ *OWNER COMMANDS* ❖─╮\n` +
+    `│\n` +
+    `│ • *.setowner <num>* — Set owner\n` +
+    `│ • *.setkey <key>* — Set Gemini key\n` +
+    `│ • *.public* / *.private* / *.mode*\n` +
+    `│ • *.welcome on/off*\n` +
+    `│ • *.antilink on/off*\n` +
+    `│ • *.stats* — System stats\n` +
+    `│ • *.block / .unblock <num/reply>*\n` +
+    `│ • *.checkupdate* / *.update*\n` +
+    `│ • *.restart* — Restart socket\n` +
+    `│ • *.owner* — Show this panel\n` +
+    `╰────────────────────────╯`
   );
 }
 
-function buildAliveText() {
+function buildAliveCardText() {
   const modeLabel = botSettings.isPublic ? 'PUBLIC' : 'PRIVATE';
+  const greeting = getGreetingByHour();
+  const ownerDisplay = ownerDigits ? `+${ownerDigits}` : 'Bot Self';
+
   return (
-    `🟢 *BLACK QUEEN IS ALIVE!*\n` +
-    `───────────────\n` +
-    `• *Status:* Online & Ready\n` +
-    `• *Developer:* Danu\n` +
-    `• *Version:* v${BOT_VERSION}\n` +
-    `• *Mode:* ${modeLabel}\n` +
-    `• *Welcome:* ${botSettings.welcomeEnabled ? 'ON' : 'OFF'}\n` +
-    `• *Anti-Link:* ${botSettings.antiLinkEnabled ? 'ON' : 'OFF'}\n` +
-    `• *Uptime:* ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
-    `───────────────\n` +
-    `Commands බලන්න *.menu* ගහන්න.`
+    `╭─❖ *BLACK QUEEN — ONLINE* ❖─╮\n` +
+    `│\n` +
+    `│ ✦ *Greets*   : ${greeting}\n` +
+    `│ ✦ *Bot*      : BLACK QUEEN v${BOT_VERSION}\n` +
+    `│ ✦ *Status*   : Connected • Active\n` +
+    `│ ✦ *Owner*    : ${ownerDisplay}\n` +
+    `│ ✦ *Mode*     : ${modeLabel}\n` +
+    `│ ✦ *Run Time* : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+    `╰────────────────────────╯\n\n` +
+    `▸ Type *.menu* to open command categories.`
   );
 }
 
@@ -1514,16 +1580,15 @@ async function startBot() {
           const freeMem = os.freemem();
           const totalMem = os.totalmem();
           const statsText =
-            `📊 *BLACK QUEEN — SYSTEM STATS*\n` +
-            `───────────────\n` +
-            `• *Version:* v${BOT_VERSION}\n` +
-            `• *Mode:* ${botSettings.isPublic ? 'PUBLIC' : 'PRIVATE'}\n` +
-            `• *Welcome:* ${botSettings.welcomeEnabled ? 'ON' : 'OFF'}\n` +
-            `• *Anti-Link:* ${botSettings.antiLinkEnabled ? 'ON' : 'OFF'}\n` +
-            `• *Uptime:* ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
-            `• *Process RSS:* ${formatBytes(procMem.rss)}\n` +
-            `• *System RAM:* ${formatBytes(totalMem - freeMem)} / ${formatBytes(totalMem)}\n` +
-            `• *Cached Msgs:* ${messageStore.size}`;
+            `╭─❖ *SYSTEM STATS* ❖─╮\n` +
+            `│\n` +
+            `│ • *Version* : v${BOT_VERSION}\n` +
+            `│ • *Mode*    : ${botSettings.isPublic ? 'PUBLIC' : 'PRIVATE'}\n` +
+            `│ • *Uptime*  : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+            `│ • *RSS*     : ${formatBytes(procMem.rss)}\n` +
+            `│ • *RAM*     : ${formatBytes(totalMem - freeMem)} / ${formatBytes(totalMem)}\n` +
+            `│ • *Cached*  : ${messageStore.size} msgs\n` +
+            `╰──────────────────╯`;
           await sock.sendMessage(
             from,
             { text: withWatermark(statsText) },
@@ -1623,6 +1688,40 @@ async function startBot() {
         continue;
       }
 
+      const pendingMenu = pendingMenuRequests.get(from);
+      if (pendingMenu && Date.now() - pendingMenu.createdAt < 120000) {
+        if (['1', '2', '3', '4', '5'].includes(lower)) {
+          pendingMenuRequests.delete(from);
+          if (lower === '5' && !isOwner) {
+            await sock.sendMessage(
+              from,
+              { text: withWatermark('🔒 *5. Owner Panel* Owner ට පමණක් වලංගුයි.') },
+              { quoted: msg }
+            );
+            continue;
+          }
+          await randomDelay(1000, 1800);
+          const subText = withWatermark(buildSubMenuText(lower));
+          try {
+            const menuImgBuffer = await ensureMenuImage();
+            if (menuImgBuffer) {
+              await sock.sendMessage(
+                from,
+                { image: menuImgBuffer, caption: subText },
+                { quoted: msg }
+              );
+            } else {
+              await sock.sendMessage(from, { text: subText }, { quoted: msg });
+            }
+          } catch (err) {
+            console.error('Sub-menu send error:', err?.message || err);
+          }
+          continue;
+        }
+      } else if (pendingMenu) {
+        pendingMenuRequests.delete(from);
+      }
+
       const pendingYt = pendingYtRequests.get(from);
       if (pendingYt && Date.now() - pendingYt.createdAt < 180000) {
         if (lower === '1' || lower === 'mp3' || lower === 'audio') {
@@ -1641,7 +1740,7 @@ async function startBot() {
 
       if (lower === '.alive') {
         await randomDelay(1000, 2000);
-        const aliveText = withWatermark(buildAliveText());
+        const aliveText = withWatermark(buildAliveCardText());
         try {
           const menuImgBuffer = await ensureMenuImage();
           if (menuImgBuffer) {
@@ -1677,7 +1776,8 @@ async function startBot() {
 
       if (lower === '.menu') {
         await randomDelay(1000, 2000);
-        const menuText = withWatermark(buildUserMenuText());
+        pendingMenuRequests.set(from, { createdAt: Date.now() });
+        const menuText = withWatermark(buildMainMenuCardText());
         try {
           const menuImgBuffer = await ensureMenuImage();
           if (menuImgBuffer) {
