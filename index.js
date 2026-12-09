@@ -17,7 +17,7 @@ import 'dotenv/config';
 
 const execFileAsync = promisify(execFile);
 
-const BOT_VERSION = '1.2.5';
+const BOT_VERSION = '1.2.6';
 const BOT_START_TIME = Date.now();
 const ENV_FILE_PATH = path.resolve('./.env');
 const AUTH_FOLDER = path.resolve('./auth_info');
@@ -40,7 +40,7 @@ const FFMPEG_PATH = fs.existsSync(WINDOWS_FFMPEG_PATH)
 const DEFAULT_UPDATE_URL =
   'https://raw.githubusercontent.com/danujaya2006/black-queen-bot/main/update.json';
 
-const WATERMARK_TEXT = 'ᴘᴏᴡᴇʀᴅ ʙʏ ʙʟᴀᴄᴋ Qᴜᴇᴇɴ';
+const WATERMARK_TEXT = '©️ᴘᴏᴡᴇʀᴅ ʙʏ ʙʟᴀᴄᴋ Qᴜᴇᴇɴ';
 const WATERMARK = `\n\n> ${WATERMARK_TEXT}`;
 
 const BOT_SYSTEM_INSTRUCTION = `
@@ -51,7 +51,6 @@ Keep answers clear, friendly, and helpful. Match the user's language (Sinhala or
 `.trim();
 
 const AI_MODELS = [
-  'gemini-4-hydrogen',
   'gemini-2.5-flash',
   'gemini-2.0-flash'
 ];
@@ -122,6 +121,10 @@ function normalizeDigits(val = '') {
 let ownerDigits = normalizeDigits(process.env.OWNER_NUMBER || '');
 function getOwnerJid() {
   return ownerDigits ? `${ownerDigits}@s.whatsapp.net` : '';
+}
+
+function getFormattedOwnerNumber() {
+  return ownerDigits ? `+${ownerDigits}` : '+94750753053';
 }
 
 let geminiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -330,11 +333,65 @@ const pendingYtRequests = new Map();
 const pendingMenuRequests = new Map();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const randomDelay = (min = 1000, max = 2000) =>
-  sleep(Math.floor(Math.random() * (max - min + 1)) + min);
+const fastDelay = () => sleep(200);
 
 const reactions = ['🔥', '👍', '❤️', '⚡', '😎', '🙌'];
 const pickReaction = () => reactions[Math.floor(Math.random() * reactions.length)];
+
+async function sendButtonMessage(sock, from, options = {}, quotedMsg = null) {
+  const {
+    text = '',
+    imageBuffer = null,
+    buttons = []
+  } = options;
+
+  const formattedButtons = buttons.map((btn, idx) => ({
+    buttonId: btn.id || `btn_${idx + 1}`,
+    buttonText: { displayText: btn.text },
+    type: 1
+  }));
+
+  try {
+    if (imageBuffer) {
+      await sock.sendMessage(
+        from,
+        {
+          image: imageBuffer,
+          caption: text,
+          footer: WATERMARK_TEXT,
+          buttons: formattedButtons,
+          headerType: 4
+        },
+        quotedMsg ? { quoted: quotedMsg } : undefined
+      );
+    } else {
+      await sock.sendMessage(
+        from,
+        {
+          text,
+          footer: WATERMARK_TEXT,
+          buttons: formattedButtons,
+          headerType: 1
+        },
+        quotedMsg ? { quoted: quotedMsg } : undefined
+      );
+    }
+  } catch {
+    if (imageBuffer) {
+      await sock.sendMessage(
+        from,
+        { image: imageBuffer, caption: withWatermark(text) },
+        quotedMsg ? { quoted: quotedMsg } : undefined
+      );
+    } else {
+      await sock.sendMessage(
+        from,
+        { text: withWatermark(text) },
+        quotedMsg ? { quoted: quotedMsg } : undefined
+      );
+    }
+  }
+}
 
 async function askGeminiWithFallback(contents) {
   if (!ai) {
@@ -370,7 +427,7 @@ async function askGeminiWithFallback(contents) {
           msg.includes('overloaded');
 
         if (isTransient && attempt < 2) {
-          await sleep(1200);
+          await sleep(800);
           continue;
         }
         break;
@@ -534,83 +591,104 @@ async function ensureMenuImage() {
   return null;
 }
 
+function buildAliveCardText() {
+  const modeLabel = botSettings.isPublic ? 'PUBLIC' : 'PRIVATE';
+  const greeting = getGreetingByHour();
+  const ownerDisplay = getFormattedOwnerNumber();
+
+  return (
+    `╭─❖🎀*BLACK QUEEN🎀*❖─╮\n` +
+    `│\n` +
+    `│ ✦ *⏳ Greets*   : ${greeting}\n` +
+    `│ ✦ *🤖 Bot* : BLACK QUEEN\n` +
+    `│ ✦ *🦠version*  \`v${BOT_VERSION}\`\n` +
+    `│ ✦ *🤍 Status* : \`\`\`Active\`\`\`\n` +
+    `│ ✦ *👨‍💻 Owner* : ${ownerDisplay}\n` +
+    `│ ✦ *🎛️ Mode* : ${modeLabel}\n` +
+    `│ ✦ *🔋 Run Time* : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+    `╰─────────────╯\n\n` +
+    `▸ 🔮Tap a button or type *.menu* to open command categories.`
+  );
+}
+
 function buildMainMenuCardText() {
   const modeLabel = botSettings.isPublic ? 'PUBLIC' : 'PRIVATE';
   const greeting = getGreetingByHour();
-  const ownerDisplay = ownerDigits ? `+${ownerDigits}` : 'Bot Self';
+  const ownerDisplay = getFormattedOwnerNumber();
 
   return (
-    `╭─❖ *BLACK QUEEN — MAIN MENU* ❖─╮\n` +
+    `╭─❖🎀*BLACK QUEEN*🎀❖─╮\n` +
     `│\n` +
-    `│ ✦ *Greets*  : ${greeting}\n` +
-    `│ ✦ *Bot*     : BLACK QUEEN v${BOT_VERSION}\n` +
-    `│ ✦ *Status*  : Online • 24/7\n` +
-    `│ ✦ *Mode*    : ${modeLabel}\n` +
-    `│ ✦ *Owner*   : ${ownerDisplay}\n` +
-    `│ ✦ *Uptime*  : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
-    `╰────────────────────────╯\n\n` +
-    `╭─❖ *REPLY WITH A NUMBER* ❖─╮\n` +
+    `│ ✦ *⏳ Greets*   : ${greeting}\n` +
+    `│ ✦ *🤖 Bot* : BLACK QUEEN\n` +
+    `│ ✦ *🦠version*  \`v${BOT_VERSION}\`\n` +
+    `│ ✦ *🤍 Status* : \`\`\`Online\`\`\`\n` +
+    `│ ✦ *👨‍💻 Owner* : ${ownerDisplay}\n` +
+    `│ ✦ *🎛️ Mode* : ${modeLabel}\n` +
+    `│ ✦ *🔋 Run Time* : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+    `╰─────────────╯\n\n` +
+    `╭─❖🔮*COMMAND CATEGORIES*🔮❖─╮\n` +
     `│\n` +
     `│ *1.* 🤖 AI & General Menu\n` +
     `│ *2.* 📥 Download & Media Menu\n` +
     `│ *3.* 🛠️ Convert & Utility Menu\n` +
     `│ *4.* 👥 Group Controls Menu\n` +
     `│ *5.* 🛡️ Owner Panel Menu\n` +
-    `╰────────────────────────╯\n\n` +
-    `⏳ _Reply with *1–5* within 2 minutes._`
+    `╰─────────────╯\n\n` +
+    `▸ 🔘 Tap a button below or reply *1–5*.`
   );
 }
 
 function buildSubMenuText(choice) {
   if (choice === '1') {
     return (
-      `╭─❖ *1. AI & GENERAL MENU* ❖─╮\n` +
+      `╭─❖🤖*AI & GENERAL MENU*🤖❖─╮\n` +
       `│\n` +
-      `│ • *.menu* — Main menu card\n` +
-      `│ • *.alive* — Bot status & runtime\n` +
-      `│ • *.ping* — Response speed (ms)\n` +
-      `│ • *.ai <text/photo>* — Gemini AI\n` +
-      `│ • *.quote* — Daily inspiration quote\n` +
-      `╰────────────────────────╯`
+      `│ ✦ *.menu* — Main menu card\n` +
+      `│ ✦ *.alive* — Bot status & runtime\n` +
+      `│ ✦ *.ping* — Response speed (ms)\n` +
+      `│ ✦ *.ai <text/photo>* — Gemini AI\n` +
+      `│ ✦ *.quote* — Daily inspiration quote\n` +
+      `╰─────────────╯`
     );
   }
 
   if (choice === '2') {
     return (
-      `╭─❖ *2. DOWNLOAD & MEDIA* ❖─╮\n` +
+      `╭─❖📥*DOWNLOAD & MEDIA*📥❖─╮\n` +
       `│\n` +
-      `│ • *.yt <link>* — YouTube MP3\n` +
-      `│   ↳ Reply *1* = Audio | *2* = Doc\n` +
-      `│ • *Auto-Status* — View & react\n` +
-      `│ • *Anti-Delete* — Restore deleted\n` +
-      `╰────────────────────────╯`
+      `│ ✦ *.yt <link>* — YouTube MP3\n` +
+      `│   ↳ Tap button or *1* Audio / *2* Doc\n` +
+      `│ ✦ *Auto-Status* — View & react\n` +
+      `│ ✦ *Anti-Delete* — Restore deleted\n` +
+      `╰─────────────╯`
     );
   }
 
   if (choice === '3') {
     return (
-      `╭─❖ *3. CONVERT & UTILITY* ❖─╮\n` +
+      `╭─❖🛠️*CONVERT & UTILITY*🛠️❖─╮\n` +
       `│\n` +
-      `│ • *.s / .sticker* — Photo ➡️ Sticker\n` +
-      `│ • *.toimg* — Sticker ➡️ Image\n` +
-      `│ • *.qr <text>* — QR card image\n` +
-      `│ • *.tts <text>* — Text to speech MP3\n` +
-      `│ • *.calc <expr>* — Math calculator\n` +
-      `│ • *.weather <city>* — City weather\n` +
-      `╰────────────────────────╯`
+      `│ ✦ *.s / .sticker* — Photo ➡️ Sticker\n` +
+      `│ ✦ *.toimg* — Sticker ➡️ Image\n` +
+      `│ ✦ *.qr <text>* — QR card image\n` +
+      `│ ✦ *.tts <text>* — Text to speech MP3\n` +
+      `│ ✦ *.calc <expr>* — Math calculator\n` +
+      `│ ✦ *.weather <city>* — City weather\n` +
+      `╰─────────────╯`
     );
   }
 
   if (choice === '4') {
     return (
-      `╭─❖ *4. GROUP CONTROLS* ❖─╮\n` +
+      `╭─❖👥*GROUP CONTROLS*👥❖─╮\n` +
       `│\n` +
-      `│ • *.tagall <msg>* — Mention all\n` +
-      `│ • *.hidetag <msg>* — Hidden tag\n` +
-      `│ • *.kick* — Remove member\n` +
-      `│ • *.promote* — Make admin\n` +
-      `│ • *.demote* — Remove admin\n` +
-      `╰────────────────────────╯`
+      `│ ✦ *.tagall <msg>* — Mention all\n` +
+      `│ ✦ *.hidetag <msg>* — Hidden tag\n` +
+      `│ ✦ *.kick* — Remove member\n` +
+      `│ ✦ *.promote* — Make admin\n` +
+      `│ ✦ *.demote* — Remove admin\n` +
+      `╰─────────────╯`
     );
   }
 
@@ -619,58 +697,59 @@ function buildSubMenuText(choice) {
 
 function buildOwnerMenuText() {
   const modeLabel = botSettings.isPublic ? 'PUBLIC' : 'PRIVATE';
-  const apiStatus = geminiKey ? 'Configured ✅' : 'Not Set ⚠️';
-  const ownerDisplay = ownerDigits ? `+${ownerDigits}` : 'Bot Self';
+  const apiStatus = geminiKey ? '\`\`\`Configured\`\`\`' : '\`\`\`Not Set\`\`\`';
+  const ownerDisplay = getFormattedOwnerNumber();
 
   return (
-    `╭─❖ *BLACK QUEEN — OWNER PANEL* ❖─╮\n` +
+    `╭─❖🛡️*OWNER PANEL*🛡️❖─╮\n` +
     `│\n` +
-    `│ ✦ *Version*  : v${BOT_VERSION}\n` +
-    `│ ✦ *Mode*     : ${modeLabel}\n` +
-    `│ ✦ *Gemini*   : ${apiStatus}\n` +
-    `│ ✦ *Owner*    : ${ownerDisplay}\n` +
-    `│ ✦ *Welcome*  : ${botSettings.welcomeEnabled ? 'ON' : 'OFF'}\n` +
-    `│ ✦ *AntiLink* : ${botSettings.antiLinkEnabled ? 'ON' : 'OFF'}\n` +
-    `│ ✦ *Uptime*   : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
-    `╰──────────────────────────╯\n\n` +
-    `╭─❖ *OWNER COMMANDS* ❖─╮\n` +
+    `│ ✦ *🦠version*  \`v${BOT_VERSION}\`\n` +
+    `│ ✦ *🎛️ Mode* : ${modeLabel}\n` +
+    `│ ✦ *🔑 Gemini* : ${apiStatus}\n` +
+    `│ ✦ *👨‍💻 Owner* : ${ownerDisplay}\n` +
+    `│ ✦ *👋 Welcome* : ${botSettings.welcomeEnabled ? 'ON' : 'OFF'}\n` +
+    `│ ✦ *🚫 AntiLink* : ${botSettings.antiLinkEnabled ? 'ON' : 'OFF'}\n` +
+    `│ ✦ *🔋 Run Time* : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+    `╰─────────────╯\n\n` +
+    `╭─❖⚙️*OWNER COMMANDS*⚙️❖─╮\n` +
     `│\n` +
-    `│ • *.setowner <num>* — Set owner\n` +
-    `│ • *.setkey <key>* — Set Gemini key\n` +
-    `│ • *.public* / *.private* / *.mode*\n` +
-    `│ • *.welcome on/off*\n` +
-    `│ • *.antilink on/off*\n` +
-    `│ • *.stats* — System stats\n` +
-    `│ • *.block / .unblock <num/reply>*\n` +
-    `│ • *.checkupdate* / *.update*\n` +
-    `│ • *.restart* — Restart socket\n` +
-    `│ • *.owner* — Show this panel\n` +
-    `╰────────────────────────╯`
-  );
-}
-
-function buildAliveCardText() {
-  const modeLabel = botSettings.isPublic ? 'PUBLIC' : 'PRIVATE';
-  const greeting = getGreetingByHour();
-  const ownerDisplay = ownerDigits ? `+${ownerDigits}` : 'Bot Self';
-
-  return (
-    `╭─❖ *BLACK QUEEN — ONLINE* ❖─╮\n` +
-    `│\n` +
-    `│ ✦ *Greets*   : ${greeting}\n` +
-    `│ ✦ *Bot*      : BLACK QUEEN v${BOT_VERSION}\n` +
-    `│ ✦ *Status*   : Connected • Active\n` +
-    `│ ✦ *Owner*    : ${ownerDisplay}\n` +
-    `│ ✦ *Mode*     : ${modeLabel}\n` +
-    `│ ✦ *Run Time* : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
-    `╰────────────────────────╯\n\n` +
-    `▸ Type *.menu* to open command categories.`
+    `│ ✦ *.setowner <num>* — Set owner\n` +
+    `│ ✦ *.setkey <key>* — Set Gemini key\n` +
+    `│ ✦ *.public* / *.private* / *.mode*\n` +
+    `│ ✦ *.welcome on/off*\n` +
+    `│ ✦ *.antilink on/off*\n` +
+    `│ ✦ *.stats* — System stats\n` +
+    `│ ✦ *.block / .unblock <num/reply>*\n` +
+    `│ ✦ *.checkupdate* / *.update*\n` +
+    `│ ✦ *.restart* — Restart socket\n` +
+    `│ ✦ *.owner* — Show this panel\n` +
+    `╰─────────────╯`
   );
 }
 
 function extractText(msg) {
   const m = msg?.message;
   if (!m) return '';
+
+  // Handle button responses (Buttons, Template Buttons, List, Interactive)
+  if (m.buttonsResponseMessage?.selectedButtonId) {
+    return m.buttonsResponseMessage.selectedButtonId.trim();
+  }
+  if (m.templateButtonReplyMessage?.selectedId) {
+    return m.templateButtonReplyMessage.selectedId.trim();
+  }
+  if (m.listResponseMessage?.singleSelectReply?.selectedRowId) {
+    return m.listResponseMessage.singleSelectReply.selectedRowId.trim();
+  }
+  if (m.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson) {
+    try {
+      const parsed = JSON.parse(
+        m.interactiveResponseMessage.nativeFlowResponseMessage.paramsJson
+      );
+      if (parsed?.id) return String(parsed.id).trim();
+    } catch {}
+  }
+
   return (
     m.conversation ||
     m.extendedTextMessage?.text ||
@@ -994,12 +1073,13 @@ async function fetchWeatherSummary(cityName) {
   if (!cur) throw new Error('No current weather data');
 
   return (
-    `🌤️ *Weather — ${place.name}${place.country ? `, ${place.country}` : ''}*\n` +
-    `───────────────\n` +
-    `• *Temperature:* ${cur.temperature_2m}°C\n` +
-    `• *Humidity:* ${cur.relative_humidity_2m}%\n` +
-    `• *Wind:* ${cur.wind_speed_10m} km/h\n` +
-    `• *Weather Code:* ${cur.weather_code}`
+    `╭─❖🌤️*WEATHER — ${place.name.toUpperCase()}*🌤️❖─╮\n` +
+    `│\n` +
+    `│ ✦ *🌡️ Temp* : ${cur.temperature_2m}°C\n` +
+    `│ ✦ *💧 Humidity* : ${cur.relative_humidity_2m}%\n` +
+    `│ ✦ *💨 Wind* : ${cur.wind_speed_10m} km/h\n` +
+    `│ ✦ *🧭 Code* : ${cur.weather_code}\n` +
+    `╰─────────────╯`
   );
 }
 
@@ -1080,8 +1160,6 @@ async function processYtToMp3(sock, from, msg, url, mode) {
     }
 
     const stats = fs.statSync(finalMp3Path);
-    console.log('Final MP3 size (bytes):', stats.size);
-
     if (stats.size < 1024) {
       throw new Error('Converted MP3 file is empty or too small');
     }
@@ -1097,7 +1175,6 @@ async function processYtToMp3(sock, from, msg, url, mode) {
       return;
     }
 
-    await randomDelay(1000, 2000);
     await sock.sendPresenceUpdate('paused', from);
 
     const fileBuffer = fs.readFileSync(finalMp3Path);
@@ -1137,7 +1214,6 @@ async function processYtToMp3(sock, from, msg, url, mode) {
     } catch {}
     const errMsg = err?.message || String(err);
     console.error('YT MP3 error:', errMsg);
-    if (err?.stderr) console.error('FFmpeg/yt-dlp stderr:', err.stderr);
     cleanupTempFilesByPrefix(jobId);
 
     sendOwnerAlert(`⚠️ *YT MP3 Error*\nURL: ${url}\nError: ${errMsg}`, {
@@ -1167,13 +1243,13 @@ async function restartBotSocket(notifyChatJid = '', quotedMsg = null) {
       } catch {}
       activeSock = null;
     }
-    await sleep(1500);
+    await sleep(1000);
     await startBot();
 
     if (notifyChatJid && activeSock) {
       await activeSock.sendMessage(
         notifyChatJid,
-        { text: withWatermark(`✅ BLACK QUEEN (v${BOT_VERSION}) bot socket restarted & online!`) },
+        { text: withWatermark(`✅ BLACK QUEEN (\`v${BOT_VERSION}\`) bot socket restarted & online!`) },
         quotedMsg ? { quoted: quotedMsg } : undefined
       );
     }
@@ -1207,13 +1283,13 @@ async function startBot() {
     }
 
     if (connection === 'open') {
-      console.log(`✅ BLACK QUEEN (v${BOT_VERSION}) WhatsApp Bot Connected Successfully!`);
+      console.log(`✅ BLACK QUEEN (v${BOT_VERSION}) Button Bot Connected Successfully!`);
       await sendOwnerAlert(
-        `✅ *BLACK QUEEN Connected (v${BOT_VERSION})*\nBot is online and ready.\nMode: *${
-          botSettings.isPublic ? 'PUBLIC' : 'PRIVATE'
-        }* | Welcome: *${botSettings.welcomeEnabled ? 'ON' : 'OFF'}* | Anti-Link: *${
-          botSettings.antiLinkEnabled ? 'ON' : 'OFF'
-        }*`,
+        `╭─❖🎀*BLACK QUEEN*🎀❖─╮\n` +
+          `│ ✦ *🤍 Status* : \`\`\`Connected\`\`\`\n` +
+          `│ ✦ *🦠version*  \`v${BOT_VERSION}\`\n` +
+          `│ ✦ *🎛️ Mode* : ${botSettings.isPublic ? 'PUBLIC' : 'PRIVATE'}\n` +
+          `╰─────────────╯`,
         { dedupeKey: 'conn:open', cooldownMs: 10000 }
       );
 
@@ -1275,7 +1351,7 @@ async function startBot() {
 
       for (const userJid of participants) {
         const num = String(userJid).split('@')[0];
-        await randomDelay(1000, 1800);
+        await fastDelay();
         await sock.sendMessage(groupJid, {
           text: withWatermark(
             `👋 *Welcome to ${groupName}!*\nආයුබෝවන් @${num}! සාදරයෙන් පිළිගනිමු.`
@@ -1305,7 +1381,6 @@ async function startBot() {
       const cached = messageStore.get(`${chatJid}:${targetId}`);
       if (!cached) continue;
 
-      await randomDelay(1000, 2000);
       const senderNum = (cached.sender || '').split('@')[0];
       const infoText = cached.text
         ? `🗑️ *Anti-Delete*\nFrom: @${senderNum}\nMessage: ${cached.text}`
@@ -1332,13 +1407,14 @@ async function startBot() {
       if (from === 'status@broadcast') {
         try {
           await sock.readMessages([msg.key]);
-          await randomDelay(1000, 2000);
           if (msg.key.participant) {
-            await sock.sendMessage(
-              from,
-              { react: { text: '❤️', key: msg.key } },
-              { statusJidList: [msg.key.participant] }
-            );
+            sock
+              .sendMessage(
+                from,
+                { react: { text: '❤️', key: msg.key } },
+                { statusJidList: [msg.key.participant] }
+              )
+              .catch(() => {});
           }
         } catch {}
         continue;
@@ -1368,14 +1444,65 @@ async function startBot() {
         continue;
       }
 
-      try {
-        await randomDelay(1000, 2000);
-        await sock.sendMessage(from, {
+      sock
+        .sendMessage(from, {
           react: { text: pickReaction(), key: msg.key }
-        });
-      } catch {}
+        })
+        .catch(() => {});
 
       if (!text) continue;
+
+      // Direct Button ID mappings
+      if (lower.startsWith('menu_cat_')) {
+        const cat = lower.replace('menu_cat_', '').trim();
+        if (['1', '2', '3', '4', '5'].includes(cat)) {
+          if (cat === '5' && !isOwner) {
+            await sock.sendMessage(
+              from,
+              { text: withWatermark('🔒 *5. Owner Panel* Owner ට පමණක් වලංගුයි.') },
+              { quoted: msg }
+            );
+            continue;
+          }
+          await fastDelay();
+          const menuImgBuffer = await ensureMenuImage();
+          await sendButtonMessage(
+            sock,
+            from,
+            {
+              text: buildSubMenuText(cat),
+              imageBuffer: menuImgBuffer,
+              buttons: [
+                { id: '.menu', text: '🔙 Main Menu' },
+                { id: '.alive', text: '🎀 Alive' }
+              ]
+            },
+            msg
+          );
+          continue;
+        }
+      }
+
+      if (lower === 'yt_mode_audio' || lower === 'yt_mode_doc') {
+        const pendingYt = pendingYtRequests.get(from);
+        if (pendingYt && Date.now() - pendingYt.createdAt < 180000) {
+          pendingYtRequests.delete(from);
+          await processYtToMp3(
+            sock,
+            from,
+            msg,
+            pendingYt.url,
+            lower === 'yt_mode_doc' ? 'doc' : 'audio'
+          );
+        } else {
+          await sock.sendMessage(
+            from,
+            { text: withWatermark('⚠️ Link එක expire වෙලා. ආයෙත් `.yt <link>` ගහන්න.') },
+            { quoted: msg }
+          );
+        }
+        continue;
+      }
 
       const isOwnerCtrl =
         lower === '.public' ||
@@ -1395,7 +1522,7 @@ async function startBot() {
 
       if (isOwnerCtrl) {
         if (!isOwner) {
-          await randomDelay(1000, 2000);
+          await fastDelay();
           await sock.sendMessage(
             from,
             { text: withWatermark('🔒 මේ command එක Owner ට පමණක් වලංගුයි.') },
@@ -1404,7 +1531,7 @@ async function startBot() {
           continue;
         }
 
-        await randomDelay(1000, 2000);
+        await fastDelay();
 
         if (lower.startsWith('.setowner')) {
           const arg = text.replace(/^\.setowner\b/i, '').trim();
@@ -1412,7 +1539,7 @@ async function startBot() {
           if (digits.length < 7) {
             await sock.sendMessage(
               from,
-              { text: withWatermark('⚠️ වලංගු phone number එකක් දෙන්න. උදා: `.setowner 94771234567`') },
+              { text: withWatermark('⚠️ වලංගු phone number එකක් දෙන්න. උදා: `.setowner 94750753053`') },
               { quoted: msg }
             );
             continue;
@@ -1420,7 +1547,7 @@ async function startBot() {
           setRuntimeOwnerNumber(digits);
           await sock.sendMessage(
             from,
-            { text: withWatermark(`✅ Owner number updated to *${digits}* (.env saved).`) },
+            { text: withWatermark(`✅ Owner number updated to *+${digits}* (.env saved).`) },
             { quoted: msg }
           );
         } else if (lower.startsWith('.setkey')) {
@@ -1529,10 +1656,26 @@ async function startBot() {
         } else if (lower === '.checkupdate') {
           try {
             const info = await checkRemoteUpdate();
-            const statusText = info.available
-              ? `🆕 *Update Available!*\nCurrent: *v${info.currentVersion}* ➡️ Latest: *v${info.latestVersion}*\nNotes: ${info.notes}\n\nApply කරන්න *.update* ගහන්න.`
-              : `✅ *Bot Up-to-Date!*\nCurrent Version: *v${info.currentVersion}*`;
-            await sock.sendMessage(from, { text: withWatermark(statusText) }, { quoted: msg });
+            if (info.available) {
+              await sendButtonMessage(
+                sock,
+                from,
+                {
+                  text: `🆕 *Update Available!*\nCurrent: *v${info.currentVersion}* ➡️ Latest: *v${info.latestVersion}*\nNotes: ${info.notes}`,
+                  buttons: [
+                    { id: '.update', text: '⬇️ Update Now' },
+                    { id: '.owner', text: '🛡️ Owner Panel' }
+                  ]
+                },
+                msg
+              );
+            } else {
+              await sock.sendMessage(
+                from,
+                { text: withWatermark(`✅ *Bot Up-to-Date!*\nCurrent Version: *v${info.currentVersion}*`) },
+                { quoted: msg }
+              );
+            }
           } catch (err) {
             await sock.sendMessage(
               from,
@@ -1580,19 +1723,26 @@ async function startBot() {
           const freeMem = os.freemem();
           const totalMem = os.totalmem();
           const statsText =
-            `╭─❖ *SYSTEM STATS* ❖─╮\n` +
+            `╭─❖📊*SYSTEM STATS*📊❖─╮\n` +
             `│\n` +
-            `│ • *Version* : v${BOT_VERSION}\n` +
-            `│ • *Mode*    : ${botSettings.isPublic ? 'PUBLIC' : 'PRIVATE'}\n` +
-            `│ • *Uptime*  : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
-            `│ • *RSS*     : ${formatBytes(procMem.rss)}\n` +
-            `│ • *RAM*     : ${formatBytes(totalMem - freeMem)} / ${formatBytes(totalMem)}\n` +
-            `│ • *Cached*  : ${messageStore.size} msgs\n` +
-            `╰──────────────────╯`;
-          await sock.sendMessage(
+            `│ ✦ *🦠version*  \`v${BOT_VERSION}\`\n` +
+            `│ ✦ *🎛️ Mode* : ${botSettings.isPublic ? 'PUBLIC' : 'PRIVATE'}\n` +
+            `│ ✦ *🔋 Run Time* : ${formatUptime(Date.now() - BOT_START_TIME)}\n` +
+            `│ ✦ *💾 RSS* : ${formatBytes(procMem.rss)}\n` +
+            `│ ✦ *🧠 RAM* : ${formatBytes(totalMem - freeMem)} / ${formatBytes(totalMem)}\n` +
+            `│ ✦ *💬 Cached* : ${messageStore.size} msgs\n` +
+            `╰─────────────╯`;
+          await sendButtonMessage(
+            sock,
             from,
-            { text: withWatermark(statsText) },
-            { quoted: msg }
+            {
+              text: statsText,
+              buttons: [
+                { id: '.owner', text: '🛡️ Owner Panel' },
+                { id: '.menu', text: '📜 Menu' }
+              ]
+            },
+            msg
           );
         } else if (lower.startsWith('.block')) {
           const arg = text.replace(/^\.block\b/i, '').trim();
@@ -1638,16 +1788,23 @@ async function startBot() {
         } else if (lower === '.owner') {
           try {
             const menuImgBuffer = await ensureMenuImage();
-            const ownerText = withWatermark(buildOwnerMenuText());
-            if (menuImgBuffer) {
-              await sock.sendMessage(
-                from,
-                { image: menuImgBuffer, caption: ownerText },
-                { quoted: msg }
-              );
-            } else {
-              await sock.sendMessage(from, { text: ownerText }, { quoted: msg });
-            }
+            await sendButtonMessage(
+              sock,
+              from,
+              {
+                text: buildOwnerMenuText(),
+                imageBuffer: menuImgBuffer,
+                buttons: [
+                  {
+                    id: botSettings.isPublic ? '.private' : '.public',
+                    text: botSettings.isPublic ? '🔒 Set Private' : '🌐 Set Public'
+                  },
+                  { id: '.stats', text: '📊 Stats' },
+                  { id: '.checkupdate', text: '🔄 Check Update' }
+                ]
+              },
+              msg
+            );
           } catch (err) {
             console.error('Owner menu error:', err?.message || err);
           }
@@ -1674,7 +1831,7 @@ async function startBot() {
 
       if (!botSettings.isPublic && !isOwner) {
         if (isCommand) {
-          await randomDelay(1000, 2000);
+          await fastDelay();
           await sock.sendMessage(
             from,
             {
@@ -1700,19 +1857,22 @@ async function startBot() {
             );
             continue;
           }
-          await randomDelay(1000, 1800);
-          const subText = withWatermark(buildSubMenuText(lower));
+          await fastDelay();
           try {
             const menuImgBuffer = await ensureMenuImage();
-            if (menuImgBuffer) {
-              await sock.sendMessage(
-                from,
-                { image: menuImgBuffer, caption: subText },
-                { quoted: msg }
-              );
-            } else {
-              await sock.sendMessage(from, { text: subText }, { quoted: msg });
-            }
+            await sendButtonMessage(
+              sock,
+              from,
+              {
+                text: buildSubMenuText(lower),
+                imageBuffer: menuImgBuffer,
+                buttons: [
+                  { id: '.menu', text: '🔙 Main Menu' },
+                  { id: '.alive', text: '🎀 Alive' }
+                ]
+              },
+              msg
+            );
           } catch (err) {
             console.error('Sub-menu send error:', err?.message || err);
           }
@@ -1739,19 +1899,23 @@ async function startBot() {
       }
 
       if (lower === '.alive') {
-        await randomDelay(1000, 2000);
-        const aliveText = withWatermark(buildAliveCardText());
+        await fastDelay();
         try {
           const menuImgBuffer = await ensureMenuImage();
-          if (menuImgBuffer) {
-            await sock.sendMessage(
-              from,
-              { image: menuImgBuffer, caption: aliveText },
-              { quoted: msg }
-            );
-          } else {
-            await sock.sendMessage(from, { text: aliveText }, { quoted: msg });
-          }
+          await sendButtonMessage(
+            sock,
+            from,
+            {
+              text: buildAliveCardText(),
+              imageBuffer: menuImgBuffer,
+              buttons: [
+                { id: '.menu', text: '📜 Menu' },
+                { id: '.ping', text: '⚡ Ping' },
+                { id: '.owner', text: '🛡️ Owner' }
+              ]
+            },
+            msg
+          );
         } catch (err) {
           console.error('Alive send error:', err?.message || err);
         }
@@ -1760,13 +1924,20 @@ async function startBot() {
 
       if (lower === '.ping') {
         const start = Date.now();
-        await randomDelay(1000, 2000);
+        await fastDelay();
         const speed = Date.now() - start;
         try {
-          await sock.sendMessage(
+          await sendButtonMessage(
+            sock,
             from,
-            { text: withWatermark(`⚡ Pong — *${speed}ms*`) },
-            { quoted: msg }
+            {
+              text: `⚡ Pong — *${speed}ms*`,
+              buttons: [
+                { id: '.alive', text: '🎀 Alive' },
+                { id: '.menu', text: '📜 Menu' }
+              ]
+            },
+            msg
           );
         } catch (err) {
           console.error('Ping send error:', err?.message || err);
@@ -1775,20 +1946,24 @@ async function startBot() {
       }
 
       if (lower === '.menu') {
-        await randomDelay(1000, 2000);
+        await fastDelay();
         pendingMenuRequests.set(from, { createdAt: Date.now() });
-        const menuText = withWatermark(buildMainMenuCardText());
         try {
           const menuImgBuffer = await ensureMenuImage();
-          if (menuImgBuffer) {
-            await sock.sendMessage(
-              from,
-              { image: menuImgBuffer, caption: menuText },
-              { quoted: msg }
-            );
-          } else {
-            await sock.sendMessage(from, { text: menuText }, { quoted: msg });
-          }
+          await sendButtonMessage(
+            sock,
+            from,
+            {
+              text: buildMainMenuCardText(),
+              imageBuffer: menuImgBuffer,
+              buttons: [
+                { id: 'menu_cat_1', text: '1️⃣ AI & General' },
+                { id: 'menu_cat_2', text: '2️⃣ Download & Media' },
+                { id: 'menu_cat_3', text: '3️⃣ Convert & Utility' }
+              ]
+            },
+            msg
+          );
         } catch (err) {
           console.error('Menu send error:', err?.message || err);
         }
@@ -1796,19 +1971,26 @@ async function startBot() {
       }
 
       if (lower === '.quote') {
-        await randomDelay(1000, 2000);
+        await fastDelay();
         const pick = QUOTES[Math.floor(Math.random() * QUOTES.length)];
-        await sock.sendMessage(
+        await sendButtonMessage(
+          sock,
           from,
-          { text: withWatermark(`💬 ${pick}`) },
-          { quoted: msg }
+          {
+            text: `💬 ${pick}`,
+            buttons: [
+              { id: '.quote', text: '🔁 Next Quote' },
+              { id: '.menu', text: '📜 Menu' }
+            ]
+          },
+          msg
         );
         continue;
       }
 
       if (/^\.calc\b/i.test(text)) {
         const expr = text.replace(/^\.calc\b/i, '').trim();
-        await randomDelay(1000, 2000);
+        await fastDelay();
         try {
           const ans = safeEvalMath(expr);
           await sock.sendMessage(
@@ -1839,7 +2021,6 @@ async function startBot() {
         try {
           await sock.sendPresenceUpdate('composing', from);
           const summary = await fetchWeatherSummary(city);
-          await randomDelay(1000, 2000);
           await sock.sendPresenceUpdate('paused', from);
           await sock.sendMessage(
             from,
@@ -1871,7 +2052,6 @@ async function startBot() {
         }
         try {
           const qrBuf = await generateQrImageBuffer(qrPayload);
-          await randomDelay(1000, 2000);
           if (qrBuf) {
             await sock.sendMessage(
               from,
@@ -1908,7 +2088,6 @@ async function startBot() {
         try {
           await sock.sendPresenceUpdate('composing', from);
           const { buffer, label } = await generateTtsMp3Buffer(ttsText);
-          await randomDelay(1000, 2000);
           await sock.sendPresenceUpdate('paused', from);
           await sock.sendMessage(
             from,
@@ -1945,7 +2124,6 @@ async function startBot() {
         }
         try {
           const pngBuf = await convertStickerToPngBuffer(stkMsg);
-          await randomDelay(1000, 2000);
           await sock.sendMessage(
             from,
             { image: pngBuf, caption: withWatermark('✅ Sticker converted to image!') },
@@ -1983,7 +2161,6 @@ async function startBot() {
           if (grpCmd === 'tagall') {
             const header = restArg ? `📢 *${restArg}*\n\n` : `📢 *TAG ALL*\n\n`;
             const list = memberJids.map((j) => `• @${j.split('@')[0]}`).join('\n');
-            await randomDelay(1000, 2000);
             await sock.sendMessage(
               from,
               { text: withWatermark(`${header}${list}`), mentions: memberJids },
@@ -1991,7 +2168,6 @@ async function startBot() {
             );
           } else if (grpCmd === 'hidetag') {
             const body = restArg || '📢 Announcement';
-            await randomDelay(1000, 2000);
             await sock.sendMessage(
               from,
               { text: withWatermark(body), mentions: memberJids }
@@ -2006,7 +2182,6 @@ async function startBot() {
               );
               continue;
             }
-            await randomDelay(1000, 2000);
             if (grpCmd === 'kick') {
               await sock.groupParticipantsUpdate(from, [targetJid], 'remove');
               await sock.sendMessage(
@@ -2075,7 +2250,6 @@ async function startBot() {
           }
 
           const replyText = await askGeminiWithFallback(contentsPayload);
-          await randomDelay(1000, 2000);
           await sock.sendPresenceUpdate('paused', from);
           await sock.sendMessage(
             from,
@@ -2127,15 +2301,24 @@ async function startBot() {
         }
 
         pendingYtRequests.set(from, { url, createdAt: Date.now() });
-        await randomDelay(1000, 2000);
-        await sock.sendMessage(
+        await fastDelay();
+        await sendButtonMessage(
+          sock,
           from,
           {
-            text: withWatermark(
-              `🎵 *Select Format*\nReply with a number:\n*1* — MP3 Audio\n*2* — MP3 Document`
-            )
+            text:
+              `╭─❖🎵*SELECT FORMAT*🎵❖─╮\n` +
+              `│\n` +
+              `│ *1.* 🎧 MP3 Audio\n` +
+              `│ *2.* 📄 MP3 Document\n` +
+              `╰─────────────╯\n\n` +
+              `▸ Tap a button below or reply *1* / *2*.`,
+            buttons: [
+              { id: 'yt_mode_audio', text: '🎧 MP3 Audio' },
+              { id: 'yt_mode_doc', text: '📄 MP3 Document' }
+            ]
           },
-          { quoted: msg }
+          msg
         );
         continue;
       }
@@ -2158,7 +2341,6 @@ async function startBot() {
         try {
           await sock.sendPresenceUpdate('composing', from);
           const stickerBuffer = await convertImageToStickerWebp(targetImg);
-          await randomDelay(1000, 2000);
           await sock.sendPresenceUpdate('paused', from);
           await sock.sendMessage(
             from,
@@ -2184,14 +2366,19 @@ async function startBot() {
       }
 
       if (lower === 'hi' || lower === 'hello' || lower === 'hey') {
-        await randomDelay(1000, 2000);
+        await fastDelay();
         try {
-          await sock.sendMessage(
+          await sendButtonMessage(
+            sock,
             from,
             {
-              text: withWatermark('හලෝ! කොහොමද? 😊 *.menu* කියලා ගහලා commands බලන්න.')
+              text: 'හලෝ! කොහොමද? 😊 පහළ button එක tap කරන්න හෝ *.menu* ගහන්න.',
+              buttons: [
+                { id: '.menu', text: '📜 Open Menu' },
+                { id: '.alive', text: '🎀 Bot Status' }
+              ]
             },
-            { quoted: msg }
+            msg
           );
         } catch (err) {
           console.error('Greeting send error:', err?.message || err);
